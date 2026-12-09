@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- FS006 is active: a sampler that creates rows (SMOTE, RandomOverSampler, ADASYN, SMOTEENN,
+  SMOTETomek, ClusterCentroids, or an unlisted `fit_resample`) applied to all rows that are
+  later split or cross-validated. Samplers that only remove rows are not reported.
 - FS005 is active: a statistic of all rows (`median`, `mean`, `std`, `mode`, `value_counts`,
   `groupby(...).transform("mean")`, `np.mean(X, axis=0)`) that is kept in data later split or
   cross-validated. Reported where the statistic is computed, naming it. Printed statistics

@@ -180,6 +180,20 @@ def check_fs005(state: FlowState, path: str) -> Iterator[Finding]:
         )
 
 
+def check_fs006(state: FlowState, path: str) -> Iterator[Finding]:
+    """Rows oversampled from all data, then split or cross-validated."""
+    reached = split_taints(state) | cv_taints(state)
+    leaked = {taint for taint in reached if taint.kind == "resample"}
+    for taint in sorted(leaked, key=lambda taint: taint.line):
+        yield finding(
+            "FS006",
+            path,
+            taint.line,
+            "Oversampling is applied to all rows before they are split or cross-validated, "
+            "so copies or interpolations of the held-out rows end up in training.",
+        )
+
+
 # Implemented checkers, keyed by rule code. Filled in as rules land (M2, M5).
 CHECKERS: dict[str, Checker] = {
     "FS001": check_fs001,
@@ -187,4 +201,5 @@ CHECKERS: dict[str, Checker] = {
     "FS003": check_fs003,
     "FS004": check_fs004,
     "FS005": check_fs005,
+    "FS006": check_fs006,
 }

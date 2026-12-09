@@ -201,7 +201,7 @@ print(cross_val_score(model, X, y, cv=5).mean())
 
 ## FS006 · Oversampling applied before the split or outside an imblearn Pipeline
 
-Severity: error · Status: planned (M5) · Reported on: the `fit_resample` call
+Severity: error · Status: active · Reported on: the `fit_resample` call
 
 **Why it leaks.** `SMOTE` interpolates new minority rows and `RandomOverSampler` copies them.
 Done before the split, near-duplicates of the test rows land in training. Note that
@@ -211,6 +211,14 @@ scikit-learn's own `Pipeline` cannot hold a sampler; imblearn's can.
 X_res, y_res = SMOTE().fit_resample(X, y)  # FS006
 X_train, X_test, y_train, y_test = train_test_split(X_res, y_res)
 ```
+
+Every sampler that creates rows counts: the `imblearn.over_sampling` classes, `SMOTEENN`,
+`SMOTETomek`, `ClusterCentroids` (its centroids are computed from all rows) and any
+unlisted class with a `fit_resample` method. Samplers that only remove rows
+(`RandomUnderSampler`, `NearMiss`, `TomekLinks`, `EditedNearestNeighbours`) are not
+reported: they copy nothing of a held-out row into training. Undersampling before the split
+still leaves a test set with an artificial class balance, so its score does not describe
+real data.
 
 **Fix.** Use `imblearn.pipeline.make_pipeline`, which resamples the training folds only.
 

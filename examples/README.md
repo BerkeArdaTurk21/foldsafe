@@ -39,7 +39,7 @@ One leak produces one finding, from the most specific rule:
 | FS003 | the CV / search call that receives data preprocessed on all rows |
 | FS004 | the `fit` on test rows, or the statistic computed on train + test combined; wins over FS005 |
 | FS005 | the line that computes a full-frame statistic later kept in data that is split or cross-validated |
-| FS006 | the `fit_resample` call before the split or CV; wins over FS003 |
+| FS006 | the `fit_resample` call of a sampler that creates rows, before the split or CV; wins over FS003 |
 | FS007 | the line that reports or stores `best_score_` |
 | FS008 | the shuffled split or `KFold(shuffle=True)` call |
 

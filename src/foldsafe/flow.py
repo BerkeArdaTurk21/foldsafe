@@ -16,7 +16,12 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 
-from foldsafe.catalog import FUNCTIONAL_TRANSFORMERS, LEAKY_KINDS, estimator_kind
+from foldsafe.catalog import (
+    FUNCTIONAL_TRANSFORMERS,
+    LEAKY_KINDS,
+    ROW_REMOVING_SAMPLERS,
+    estimator_kind,
+)
 from foldsafe.events import (
     CVEvent,
     Event,
@@ -594,7 +599,8 @@ class FlowAnalyzer:
         model_kind = "select" if uses_y else "preprocess"
         taint_kind = model_kind if estimator.kind == "model" else estimator.kind
         taint = None
-        if origin is Origin.FULL and taint_kind in LEAKY_KINDS:
+        leaky = taint_kind in LEAKY_KINDS and estimator.cls not in ROW_REMOVING_SAMPLERS
+        if origin is Origin.FULL and leaky:
             taint = Taint(line, taint_kind)
         return EstimatorValue(estimator.cls, estimator.kind, origin, taint)
 

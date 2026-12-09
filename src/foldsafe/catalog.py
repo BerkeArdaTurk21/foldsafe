@@ -48,6 +48,16 @@ for module, names in {
 }.items():
     ESTIMATOR_KINDS.update({qualified: "resample" for qualified in _qualify(module, names)})
 
+# Samplers that only remove rows. Applied to all rows they copy nothing of a held-out row
+# into training, so they leave no mark (a balanced test set is misleading, but not a leak).
+# ClusterCentroids is not here: it replaces rows with centroids computed from all of them.
+ROW_REMOVING_SAMPLERS = set(
+    _qualify(
+        "imblearn.under_sampling",
+        "RandomUnderSampler NearMiss TomekLinks EditedNearestNeighbours",
+    )
+)
+
 for module, names in {
     "sklearn.preprocessing": (
         "PolynomialFeatures Normalizer Binarizer FunctionTransformer "
