@@ -57,7 +57,7 @@ addopts = "-ra"
 line-length = 100
 target-version = "py310"
 # Example files are intentionally leaky ML code, not part of the package.
-extend-exclude = ["examples"]
+extend-exclude = ["examples", "benchmark/heldout"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM"]
