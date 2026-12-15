@@ -231,7 +231,7 @@ print(cross_val_score(model, X, y, cv=5, scoring="f1").mean())
 
 ## FS007 · best_score_ from a hyperparameter search reported as the final score
 
-Severity: warning · Status: planned (M5) · Reported on: the line that reports or stores `best_score_`
+Severity: warning · Status: active · Reported on: the line that reports or stores `best_score_`
 
 **Why it leaks.** `best_score_` is the best of many settings evaluated on the same folds. It
 chose the model, so it is biased upwards and cannot also grade it.
@@ -240,6 +240,12 @@ chose the model, so it is biased upwards and cannot also grade it.
 search = GridSearchCV(make_pipeline(StandardScaler(), SVC()), grid, cv=5).fit(X, y)
 print(f"Accuracy: {search.best_score_:.3f}")  # FS007
 ```
+
+Reported only when the search was fitted on all rows and the same file never grades the
+tuned model fairly. `best_score_` printed next to `search.score(X_test, y_test)` is fine,
+and so are nested CV, a labeled test file, a search fitted on the training rows, and
+comparing `best_score_` to choose between searches. Predicting a test file without labels
+(a Kaggle submission) does not count as an evaluation.
 
 **Fix.** Score the tuned `Pipeline` on a held-out test set, or use nested cross-validation.
 

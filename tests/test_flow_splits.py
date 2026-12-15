@@ -159,7 +159,10 @@ def test_search_fit_and_nested_cv():
         outer = cross_val_score(search, X, y, cv=StratifiedKFold(5))
         """
     )
-    assert state.env["search"] == SearchValue("sklearn.model_selection.GridSearchCV", True)
+    search = state.env["search"]
+    assert isinstance(search, SearchValue)
+    assert (search.cls, search.shuffled) == ("sklearn.model_selection.GridSearchCV", True)
+    assert search.fit_origin is Origin.FULL  # fit() changes the object in place
     fit_event, outer_event = cv_events(state)
     assert fit_event.consumer == "sklearn.model_selection.GridSearchCV.fit"
     assert fit_event.shuffled is True

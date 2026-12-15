@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from foldsafe.values import DataValue
+from foldsafe.values import DataValue, Origin
 
 
 @dataclass(frozen=True)
@@ -57,4 +57,29 @@ class HeldOutTransformEvent:
     data: DataValue  # the output, carrying the taint of the full-data fit
 
 
-Event = SplitEvent | CVEvent | FitEvent | StatEvent | HeldOutTransformEvent
+@dataclass(frozen=True)
+class BestScoreEvent:
+    """search.best_score_ is read outside a comparison: printed, saved or stored."""
+
+    line: int
+    search_line: int  # SearchValue.line of the search it belongs to
+    fit_origin: Origin | None  # rows the search was fitted on
+
+
+@dataclass(frozen=True)
+class SearchEvaluatedEvent:
+    """The tuned model is scored fairly: on held-out rows, or inside an outer CV loop."""
+
+    line: int
+    search_line: int
+
+
+Event = (
+    SplitEvent
+    | CVEvent
+    | FitEvent
+    | StatEvent
+    | HeldOutTransformEvent
+    | BestScoreEvent
+    | SearchEvaluatedEvent
+)

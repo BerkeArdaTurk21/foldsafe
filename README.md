@@ -47,7 +47,7 @@ notebook the place is a cell and a line: `churn.ipynb:cell 4:2`.
 | [FS004](docs/rules.md#fs004--test-data-used-for-fitting-or-statistics-computed-on-train--test-combined) | Fitting on test rows, or statistics of train + test combined | ✅ active |
 | [FS005](docs/rules.md#fs005--pandas-statistic-on-the-full-frame-stored-as-a-feature-before-the-split) | pandas statistics of the full frame kept as features before the split | ✅ active |
 | [FS006](docs/rules.md#fs006--oversampling-applied-before-the-split-or-outside-an-imblearn-pipeline) | SMOTE / oversampling before the split or outside an imblearn `Pipeline` | ✅ active |
-| [FS007](docs/rules.md#fs007--best_score_-from-a-hyperparameter-search-reported-as-the-final-score) | `best_score_` reported as the final score (nested CV missing) | planned |
+| [FS007](docs/rules.md#fs007--best_score_-from-a-hyperparameter-search-reported-as-the-final-score) | `best_score_` reported as the final score (nested CV missing) | ✅ active |
 | [FS008](docs/rules.md#fs008--shuffled-split-or-kfold-on-data-that-has-a-date-column) | Shuffled split or KFold on time-ordered data | planned |
 
 Why each rule leaks, with a leaky and a fixed example: [`docs/rules.md`](docs/rules.md).
@@ -60,8 +60,8 @@ Why each rule leaks, with a leaky and a fixed example: [`docs/rules.md`](docs/ru
   test rows, or train and test mixed. A transformer fitted on all rows leaves a mark on its
   output, and the mark is traced through reassignments, loops, `if` blocks and calls to
   your own helper functions to the split or cross-validation call it reaches.
-- **Tested against labeled examples.** [`examples/`](examples/) holds 36 leaky scripts with
-  the expected finding marked on its line, and 35 clean scripts, many of them near misses
+- **Tested against labeled examples.** [`examples/`](examples/) holds 37 leaky scripts with
+  the expected finding marked on its line, and 36 clean scripts, many of them near misses
   (exploring the full data, refitting the final model after evaluation, a hand-written fold
   loop). Every active rule finds all of its leaky examples and flags no clean one.
 - **Tried on real code.** It parses scikit-learn's 671 source files in a few seconds

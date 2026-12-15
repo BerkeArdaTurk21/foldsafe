@@ -48,6 +48,9 @@ class SearchValue:
 
     cls: str
     shuffled: bool  # its cv splitter shuffles rows
+    line: int = 0  # where it was constructed; identifies the search across variables
+    fit_origin: Origin | None = None  # rows it was last fitted on
+    is_best: bool = False  # this is search.best_estimator_, a single fitted model
 
 
 @dataclass(frozen=True)

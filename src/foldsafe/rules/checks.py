@@ -9,7 +9,15 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator
 
-from foldsafe.events import CVEvent, FitEvent, HeldOutTransformEvent, SplitEvent, StatEvent
+from foldsafe.events import (
+    BestScoreEvent,
+    CVEvent,
+    FitEvent,
+    HeldOutTransformEvent,
+    SearchEvaluatedEvent,
+    SplitEvent,
+    StatEvent,
+)
 from foldsafe.findings import Finding
 from foldsafe.flow import FlowState
 from foldsafe.rules.info import RULES
@@ -194,6 +202,32 @@ def check_fs006(state: FlowState, path: str) -> Iterator[Finding]:
         )
 
 
+def check_fs007(state: FlowState, path: str) -> Iterator[Finding]:
+    """best_score_ of a search on all rows is reported, and nothing grades the tuned model.
+
+    Silent when the search was fitted on training rows (a held-out set exists) or on data
+    that cannot be traced, and when the file scores the tuned model on held-out rows or
+    cross-validates the search itself (nested CV).
+    """
+    evaluated = {
+        event.search_line for event in state.events if isinstance(event, SearchEvaluatedEvent)
+    }
+    reported: set[int] = set()
+    for event in state.events:
+        if not isinstance(event, BestScoreEvent) or event.line in reported:
+            continue
+        if event.fit_origin is Origin.FULL and event.search_line not in evaluated:
+            reported.add(event.line)
+            yield finding(
+                "FS007",
+                path,
+                event.line,
+                "best_score_ is the best of many settings scored on the same folds, so it is "
+                "biased upwards, and the tuned model is never scored on held-out rows or with "
+                "nested CV.",
+            )
+
+
 # Implemented checkers, keyed by rule code. Filled in as rules land (M2, M5).
 CHECKERS: dict[str, Checker] = {
     "FS001": check_fs001,
@@ -202,4 +236,5 @@ CHECKERS: dict[str, Checker] = {
     "FS004": check_fs004,
     "FS005": check_fs005,
     "FS006": check_fs006,
+    "FS007": check_fs007,
 }

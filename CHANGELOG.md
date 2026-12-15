@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- FS007 is active (warning): `best_score_` of a search fitted on all rows is printed or
+  stored, and the file never scores the tuned model on held-out rows or with nested CV.
+  Tuning on training rows, a labeled test file, nested CV, `best_estimator_` scored on
+  held-out rows, and comparisons between searches are not reported.
 - FS006 is active: a sampler that creates rows (SMOTE, RandomOverSampler, ADASYN, SMOTEENN,
   SMOTETomek, ClusterCentroids, or an unlisted `fit_resample`) applied to all rows that are
   later split or cross-validated. Samplers that only remove rows are not reported.

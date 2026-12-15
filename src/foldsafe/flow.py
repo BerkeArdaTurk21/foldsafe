@@ -23,10 +23,12 @@ from foldsafe.catalog import (
     estimator_kind,
 )
 from foldsafe.events import (
+    BestScoreEvent,
     CVEvent,
     Event,
     FitEvent,
     HeldOutTransformEvent,
+    SearchEvaluatedEvent,
     SplitEvent,
     StatEvent,
 )
@@ -188,6 +190,10 @@ SEARCHES = {
     )
 }
 
+# Rows that can grade a tuned model: held out by a split, or from a separate test file.
+HELD_OUT_ORIGINS = (Origin.TEST, Origin.VALIDATION, Origin.TEST_FILE)
+PREDICT_METHODS = {"predict", "predict_proba", "decision_function", "predict_log_proba"}
+
 # Functions that cross-validate an estimator; X is their second argument.
 CV_FUNCTIONS = {
     f"{MODEL_SELECTION}.{name}"
@@ -217,6 +223,7 @@ class FlowAnalyzer:
     def __init__(self, state: FlowState | None = None, call_stack: tuple[str, ...] = ()) -> None:
         self.state = state or FlowState()
         self.storing = False  # the current statement assigns its result
+        self.comparing = False  # evaluating the operands of a comparison
         self.call_stack = call_stack  # functions being followed, outermost first
         self.returns: list[Value | None] | None = None  # set while following a call
 
@@ -262,8 +269,16 @@ class FlowAnalyzer:
         if isinstance(node, ast.Subscript):
             return self.eval_subscript(node)
         if isinstance(node, ast.Attribute):
-            # df.values, df.iloc keep the rows of df.
-            return self.as_data(self.eval_expr(node.value))
+            value = self.eval_expr(node.value)
+            if isinstance(value, SearchValue):
+                return self.search_attribute(node, value)
+            return self.as_data(value)  # df.values, df.iloc keep the rows of df
+        if isinstance(node, ast.Compare):
+            # `if search.best_score_ > best:` chooses a model; it reports nothing.
+            outer, self.comparing = self.comparing, True
+            self.evaluate_children(node)
+            self.comparing = outer
+            return None
         if isinstance(node, ast.BinOp):
             return merge_data(self.data_operands([node.left, node.right]))
         if isinstance(node, ast.UnaryOp):
@@ -330,7 +345,7 @@ class FlowAnalyzer:
             return SplitterValue(name, self.keyword_flag(node, "shuffle", SPLITTERS[name]))
         if name in SEARCHES:
             self.evaluate_arguments(node)
-            return SearchValue(name, self.cv_shuffles(node))
+            return SearchValue(name, self.cv_shuffles(node), line=node.lineno)
         kind = estimator_kind(name) if name else None
         if kind is not None:
             return self.construct_estimator(node, name, kind)
@@ -457,11 +472,8 @@ class FlowAnalyzer:
             inputs = self.data_operands(node.args)
             self.record(SplitEvent(node.lineno, "cv_split", tuple(inputs), receiver.shuffled))
             return FoldIndices()
-        if isinstance(receiver, SearchValue) and func.attr == "fit":
-            self.cross_validation(
-                node, f"{receiver.cls}.fit", self.argument(node, 0, "X"), receiver.shuffled
-            )
-            return None
+        if isinstance(receiver, SearchValue):
+            return self.search_method(node, func, receiver)
         if isinstance(receiver, EstimatorValue) or (receiver is None and func.attr in FIT_METHODS):
             return self.estimator_method(node, func, receiver)
         if isinstance(receiver, DataValue):
@@ -474,6 +486,35 @@ class FlowAnalyzer:
             summary = replace(result, origin=receiver.origin, summary=True)
             return self.statistic_of(receiver, summary, node.lineno)
         self.evaluate_arguments(node)
+        return None
+
+    # --------------------------------------------------------------- searches
+
+    def search_attribute(self, node: ast.Attribute, search: SearchValue) -> Value | None:
+        if node.attr == "best_estimator_":
+            return replace(search, is_best=True)
+        if node.attr == "best_score_" and not self.comparing:
+            self.record(BestScoreEvent(node.lineno, search.line, search.fit_origin))
+        return None
+
+    def search_method(
+        self, node: ast.Call, func: ast.Attribute, search: SearchValue
+    ) -> SearchValue | None:
+        x_node = self.argument(node, 0, "X")
+        if func.attr == "fit" and not search.is_best:
+            data = self.cross_validation(node, f"{search.cls}.fit", x_node, search.shuffled)
+            fitted = replace(search, fit_origin=data.origin if data is not None else None)
+            if isinstance(func.value, ast.Name):
+                self.state.env[func.value.id] = fitted  # fit() changes the object in place
+            return fitted  # sklearn's fit returns self
+        x = self.as_data(self.eval_expr(x_node))
+        for other in self.argument_nodes(node):
+            if other is not x_node:
+                self.eval_expr(other)
+        # A separate test file usually has no labels: predicting it is not an evaluation.
+        scored = func.attr == "score" and x is not None and x.origin in HELD_OUT_ORIGINS
+        if scored or (func.attr in PREDICT_METHODS and self.is_held_out(x)):
+            self.record(SearchEvaluatedEvent(node.lineno, search.line))
         return None
 
     @staticmethod
@@ -635,14 +676,19 @@ class FlowAnalyzer:
         consumer: str,
         data_node: ast.expr | None,
         shuffled: bool | None = None,
-    ) -> None:
+    ) -> DataValue | None:
+        """Record that data is cross-validated, and return that data."""
         data = self.as_data(self.eval_expr(data_node))
         for other in self.argument_nodes(node):
             if other is not data_node:
-                self.eval_expr(other)  # nested searches, estimators, y
+                value = self.eval_expr(other)  # nested searches, estimators, y
+                if isinstance(value, SearchValue):
+                    # cross_val_score(search, X, y): the outer folds score the whole search.
+                    self.record(SearchEvaluatedEvent(node.lineno, value.line))
         if shuffled is None:
             shuffled = self.cv_shuffles(node)
         self.record(CVEvent(node.lineno, consumer, data, shuffled))
+        return data
 
     def cv_shuffles(self, node: ast.Call) -> bool:
         cv = self.eval_expr(self.keyword(node, "cv"))
