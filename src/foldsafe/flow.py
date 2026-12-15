@@ -501,8 +501,13 @@ class FlowAnalyzer:
             # A method on data (drop, fillna, to_numpy, ...) keeps its rows.
             result = merge_data([receiver, *self.data_operands(self.argument_nodes(node))])
             if statistic is None:
-                shows_dates = self.method_shows_dates(node, func.attr)
-                return self.dated(result, node.lineno) if shows_dates else result
+                if self.method_shows_dates(node, func.attr):
+                    result = self.dated(result, node.lineno)
+                if self.keyword_flag(node, "inplace", False):
+                    # df.fillna(df.mean(), inplace=True) changes df and returns None.
+                    self.bind(func.value, result)
+                    return None
+                return result
             self.record(StatEvent(node.lineno, statistic, receiver, self.storing))
             summary = replace(result, origin=receiver.origin, summary=True)
             return self.statistic_of(receiver, summary, node.lineno)
@@ -832,9 +837,7 @@ class FlowAnalyzer:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             self.record_import(node)
         elif isinstance(node, ast.Assign):
-            value = self.eval_expr(node.value)
-            for target in node.targets:
-                self.bind(target, value)
+            self.assign(node)
         elif isinstance(node, ast.AnnAssign) and node.value is not None:
             self.bind(node.target, self.eval_expr(node.value))
         elif isinstance(node, ast.AugAssign):
@@ -893,6 +896,27 @@ class FlowAnalyzer:
         }
         names.update(arg.arg for arg in (arguments.vararg, arguments.kwarg) if arg is not None)
         return names
+
+    def assign(self, node: ast.Assign) -> None:
+        sources = self.unpacked(node.value)
+        targets = [self.unpacked(target) for target in node.targets]
+        if sources and all(len(names) == len(sources) for names in targets):
+            # `train, test = train.copy(), test.copy()`: each name gets its own value.
+            values = [self.eval_expr(source) for source in sources]
+            for names in targets:
+                for name, value in zip(names, values, strict=True):
+                    self.bind(name, value)
+            return
+        value = self.eval_expr(node.value)
+        for target in node.targets:
+            self.bind(target, value)
+
+    @staticmethod
+    def unpacked(node: ast.expr) -> list[ast.expr]:
+        """Elements of `a, b`; empty for anything else and for `a, *rest`."""
+        if not isinstance(node, (ast.Tuple, ast.List)):
+            return []
+        return [] if any(isinstance(e, ast.Starred) for e in node.elts) else node.elts
 
     def bind(self, target: ast.expr, value: Value | None) -> None:
         if isinstance(target, (ast.Tuple, ast.List)):

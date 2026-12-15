@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Benchmark: precision and recall per rule on the development examples and on 40 held-out
+  scripts whose labels were committed before the first run (82% precision, 72% recall).
 - FS008 is active (warning): rows with dates are shuffled by `train_test_split`,
   `KFold(shuffle=True)`, `ShuffleSplit` or a search that uses one of them. The dates must
   show in the code (`parse_dates`, `pd.to_datetime`, sorting by a date column, ...). All
@@ -32,6 +34,10 @@ All notable changes to this project are documented here. The format follows
   says `test`. Functions from `pathlib`, `os`, `joblib` and similar modules do not.
 
 ### Fixed
+- False alarm: `X_train, X_test = scaler.fit_transform(X_train), scaler.transform(X_test)` and
+  other tuple assignments were read as train and test mixed together.
+- Missed leak: methods with `inplace=True` (`df.fillna(df.mean(), inplace=True)`) did not
+  change the frame.
 - Row-wise operations (`df[cols].sum(axis=1)`, `mean(axis="columns")`, `np.max(X, 1)`) were
   treated as column statistics; they now keep their rows and are never a statistic.
 - A project located inside a folder named `venv` or similar was skipped entirely; only folders
