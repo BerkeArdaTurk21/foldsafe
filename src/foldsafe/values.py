@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 
 
@@ -19,10 +19,14 @@ class Origin(str, Enum):
 
 @dataclass(frozen=True)
 class Taint:
-    """A fit on full data whose output flowed into a value."""
+    """A mark a value carries: what happened to its rows, and on which line.
+
+    "date" means the rows are known to have dates; it only matters to FS008. The other
+    kinds are fits on full data whose output flowed into the value.
+    """
 
     line: int
-    kind: str  # "preprocess" | "select" | "resample" | "stat"
+    kind: str  # "preprocess" | "select" | "resample" | "stat" | "date"
 
 
 @dataclass(frozen=True)
@@ -40,6 +44,7 @@ class SplitterValue:
 
     cls: str  # qualified class name
     shuffled: bool  # rows are shuffled before they are assigned to folds
+    line: int = field(default=0, compare=False)  # where it was constructed
 
 
 @dataclass(frozen=True)
@@ -49,6 +54,7 @@ class SearchValue:
     cls: str
     shuffled: bool  # its cv splitter shuffles rows
     line: int = 0  # where it was constructed; identifies the search across variables
+    splitter_line: int = 0  # where its cv splitter was constructed
     fit_origin: Origin | None = None  # rows it was last fitted on
     is_best: bool = False  # this is search.best_estimator_, a single fitted model
 

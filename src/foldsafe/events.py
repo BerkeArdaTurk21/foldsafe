@@ -15,6 +15,7 @@ class SplitEvent:
     kind: str  # "train_test_split" | "cv_split"
     inputs: tuple[DataValue, ...]  # the data that was split, as it was at that moment
     shuffled: bool
+    splitter_line: int = 0  # the train_test_split call, or where the splitter was made
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,7 @@ class CVEvent:
     consumer: str  # qualified function name, or "<SearchClass>.fit"
     data: DataValue | None  # the X argument; None when it is not tracked
     shuffled: bool  # the cv splitter shuffles rows
+    splitter_line: int = 0  # where the cv splitter was made
 
 
 @dataclass(frozen=True)

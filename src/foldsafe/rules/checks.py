@@ -228,7 +228,30 @@ def check_fs007(state: FlowState, path: str) -> Iterator[Finding]:
             )
 
 
-# Implemented checkers, keyed by rule code. Filled in as rules land (M2, M5).
+def check_fs008(state: FlowState, path: str) -> Iterator[Finding]:
+    """Rows with dates are shuffled by train_test_split or by a cross-validation splitter."""
+    reported: set[int] = set()
+    for event in state.events:
+        if isinstance(event, SplitEvent):
+            data = event.inputs
+        elif isinstance(event, CVEvent):
+            data = (event.data,) if event.data is not None else ()
+        else:
+            continue
+        dates = {taint.line for value in data for taint in value.taints if taint.kind == "date"}
+        if not event.shuffled or not dates or event.splitter_line in reported:
+            continue
+        reported.add(event.splitter_line)
+        yield finding(
+            "FS008",
+            path,
+            event.splitter_line,
+            f"The rows have dates ({state.describe_line(min(dates))}), but this split shuffles "
+            "them, so the model trains on rows from after the ones it is evaluated on.",
+        )
+
+
+# One checker per rule, keyed by rule code.
 CHECKERS: dict[str, Checker] = {
     "FS001": check_fs001,
     "FS002": check_fs002,
@@ -237,4 +260,5 @@ CHECKERS: dict[str, Checker] = {
     "FS005": check_fs005,
     "FS006": check_fs006,
     "FS007": check_fs007,
+    "FS008": check_fs008,
 }

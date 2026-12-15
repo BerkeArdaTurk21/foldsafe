@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- FS008 is active (warning): rows with dates are shuffled by `train_test_split`,
+  `KFold(shuffle=True)`, `ShuffleSplit` or a search that uses one of them. The dates must
+  show in the code (`parse_dates`, `pd.to_datetime`, sorting by a date column, ...). All
+  eight rules of v0.1 are now active.
 - FS007 is active (warning): `best_score_` of a search fitted on all rows is printed or
   stored, and the file never scores the tuned model on held-out rows or with nested CV.
   Tuning on training rows, a labeled test file, nested CV, `best_estimator_` scored on

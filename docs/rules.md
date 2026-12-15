@@ -259,7 +259,7 @@ print(cross_val_score(search, X, y, cv=5).mean())  # nested CV
 
 ## FS008 · Shuffled split or KFold on data that has a date column
 
-Severity: warning · Status: planned (M5) · Reported on: the shuffled split or `KFold(shuffle=True)` call
+Severity: warning · Status: active · Reported on: the shuffled split or `KFold(shuffle=True)` call
 
 **Why it leaks.** When rows are ordered in time, a shuffled split trains on the future to
 predict the past, which the model can never do in production. It is a warning because the
@@ -269,6 +269,12 @@ dates may not matter for the task.
 df = pd.read_csv("sales.csv", parse_dates=["date"])
 X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2)  # FS008
 ```
+
+foldsafe needs evidence that the rows have dates: `parse_dates`, `pd.to_datetime`,
+`astype("datetime64[ns]")`, `pd.date_range`, or `sort_values` / `set_index` on a column
+named like a date (`date`, `order_date`, `timestamp`). The message names that line. A
+column that is only called `date` is not enough. If the order of the rows does not matter
+for your task, the warning does not apply.
 
 **Fix.** Split by time: `TimeSeriesSplit` for cross-validation, or sort by date and split
 without shuffling.

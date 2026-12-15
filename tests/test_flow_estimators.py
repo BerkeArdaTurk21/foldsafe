@@ -254,4 +254,6 @@ def test_fs003_cv_calls_receive_preprocess_taints():
 
 def test_no_clean_example_splits_or_cross_validates_tainted_data():
     for path in sorted((EXAMPLES_DIR / "clean").glob("*.py")):
-        assert taints_reaching_splits_or_cv(path) == set(), path.name
+        # A "date" mark is not a fit; on its own it is no leak (FS008 also needs a shuffle).
+        marks = {t for t in taints_reaching_splits_or_cv(path) if t.kind != "date"}
+        assert marks == set(), path.name

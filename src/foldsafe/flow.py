@@ -63,6 +63,11 @@ TEST_WORD = re.compile(r"(?<![a-z])test(ing)?(?![a-z])")
 # evaluation: fitting a calibrator on X_cal or refitting on X_train + X_val is legitimate.
 VALIDATION_NAME_PARTS = {"val", "valid", "validation", "cal", "calib", "calibration", "dev"}
 
+# A column name that says the rows have dates: date, order_date, timestamp, but not update.
+DATE_NAME = re.compile(r"(?<![a-z])(date|datetime|timestamp)(?![a-z])")
+# Methods that order or index the rows by the column they are given.
+ORDERING_METHODS = {"sort_values", "set_index"}
+
 # pandas/numpy methods that summarize the rows they are called on.
 STAT_METHODS = {
     "mean",
@@ -319,7 +324,10 @@ class FlowAnalyzer:
             return self.call_function(node, self.state.functions[node.func.id])
         if name in FILE_READERS:
             path = node.args[0] if node.args else None
-            return DataValue(Origin.TEST_FILE if self.mentions_test(path) else Origin.FULL)
+            rows = DataValue(Origin.TEST_FILE if self.mentions_test(path) else Origin.FULL)
+            return self.dated(rows, node.lineno) if self.parses_dates(node) else rows
+        if name == "pandas.date_range":
+            return self.dated(DataValue(Origin.FULL), node.lineno)
         if name in IN_MEMORY_SOURCES:
             # pd.DataFrame(scaled, columns=X.columns) wraps its first argument: same rows, same
             # taints. The keywords add no rows, even when they read from another frame.
@@ -342,10 +350,12 @@ class FlowAnalyzer:
             return None
         if name in SPLITTERS:
             self.evaluate_arguments(node)
-            return SplitterValue(name, self.keyword_flag(node, "shuffle", SPLITTERS[name]))
+            shuffled = self.keyword_flag(node, "shuffle", SPLITTERS[name])
+            return SplitterValue(name, shuffled, node.lineno)
         if name in SEARCHES:
             self.evaluate_arguments(node)
-            return SearchValue(name, self.cv_shuffles(node), line=node.lineno)
+            splitter = self.cv_splitter(node)
+            return SearchValue(name, splitter.shuffled, node.lineno, splitter.line)
         kind = estimator_kind(name) if name else None
         if kind is not None:
             return self.construct_estimator(node, name, kind)
@@ -452,6 +462,8 @@ class FlowAnalyzer:
         """np.log1p(X), pd.get_dummies(X), np.mean(X): the result comes from the same rows."""
         self.evaluate_keywords(node)
         data = merge_data(self.data_operands(node.args))
+        if data is not None and name == "pandas.to_datetime":
+            return self.dated(data, node.lineno)
         statistic = name.rsplit(".", 1)[-1]
         if data is not None and statistic in STAT_METHODS and not self.row_wise(node, 1):
             self.record(StatEvent(node.lineno, statistic, data, self.storing))
@@ -470,7 +482,15 @@ class FlowAnalyzer:
         receiver = self.eval_expr(func.value)
         if isinstance(receiver, SplitterValue) and func.attr == "split":
             inputs = self.data_operands(node.args)
-            self.record(SplitEvent(node.lineno, "cv_split", tuple(inputs), receiver.shuffled))
+            self.record(
+                SplitEvent(
+                    node.lineno,
+                    "cv_split",
+                    tuple(inputs),
+                    receiver.shuffled,
+                    receiver.line,
+                )
+            )
             return FoldIndices()
         if isinstance(receiver, SearchValue):
             return self.search_method(node, func, receiver)
@@ -481,7 +501,8 @@ class FlowAnalyzer:
             # A method on data (drop, fillna, to_numpy, ...) keeps its rows.
             result = merge_data([receiver, *self.data_operands(self.argument_nodes(node))])
             if statistic is None:
-                return result
+                shows_dates = self.method_shows_dates(node, func.attr)
+                return self.dated(result, node.lineno) if shows_dates else result
             self.record(StatEvent(node.lineno, statistic, receiver, self.storing))
             summary = replace(result, origin=receiver.origin, summary=True)
             return self.statistic_of(receiver, summary, node.lineno)
@@ -502,7 +523,7 @@ class FlowAnalyzer:
     ) -> SearchValue | None:
         x_node = self.argument(node, 0, "X")
         if func.attr == "fit" and not search.is_best:
-            data = self.cross_validation(node, f"{search.cls}.fit", x_node, search.shuffled)
+            data = self.cross_validation(node, f"{search.cls}.fit", x_node, search)
             fitted = replace(search, fit_origin=data.origin if data is not None else None)
             if isinstance(func.value, ast.Name):
                 self.state.env[func.value.id] = fitted  # fit() changes the object in place
@@ -659,7 +680,7 @@ class FlowAnalyzer:
         self.evaluate_keywords(node)
         tracked = tuple(value for value in inputs if value is not None)
         shuffled = self.keyword_flag(node, "shuffle", True)
-        self.record(SplitEvent(node.lineno, "train_test_split", tracked, shuffled))
+        self.record(SplitEvent(node.lineno, "train_test_split", tracked, shuffled, node.lineno))
         parts: list[DataValue | None] = []
         for value in inputs:
             if value is None:
@@ -675,7 +696,7 @@ class FlowAnalyzer:
         node: ast.Call,
         consumer: str,
         data_node: ast.expr | None,
-        shuffled: bool | None = None,
+        search: SearchValue | None = None,
     ) -> DataValue | None:
         """Record that data is cross-validated, and return that data."""
         data = self.as_data(self.eval_expr(data_node))
@@ -685,14 +706,51 @@ class FlowAnalyzer:
                 if isinstance(value, SearchValue):
                     # cross_val_score(search, X, y): the outer folds score the whole search.
                     self.record(SearchEvaluatedEvent(node.lineno, value.line))
-        if shuffled is None:
-            shuffled = self.cv_shuffles(node)
-        self.record(CVEvent(node.lineno, consumer, data, shuffled))
+        if search is not None:  # its splitter was chosen when it was constructed
+            shuffled, splitter_line = search.shuffled, search.splitter_line
+        else:
+            splitter = self.cv_splitter(node)
+            shuffled, splitter_line = splitter.shuffled, splitter.line
+        self.record(CVEvent(node.lineno, consumer, data, shuffled, splitter_line))
         return data
 
-    def cv_shuffles(self, node: ast.Call) -> bool:
+    def cv_splitter(self, node: ast.Call) -> SplitterValue:
+        """The cv= splitter; an integer or no cv means folds that are not shuffled."""
         cv = self.eval_expr(self.keyword(node, "cv"))
-        return isinstance(cv, SplitterValue) and cv.shuffled
+        if isinstance(cv, SplitterValue):
+            return cv
+        return SplitterValue(f"{MODEL_SELECTION}.KFold", False, node.lineno)
+
+    # ------------------------------------------------------------------ dates
+
+    @staticmethod
+    def dated(data: DataValue, line: int) -> DataValue:
+        """The rows are known to have dates; the mark stays with them in every subset."""
+        return replace(data, taints=data.taints | {Taint(line, "date")})
+
+    @staticmethod
+    def parses_dates(node: ast.Call) -> bool:
+        """read_csv(..., parse_dates=["date"]), but not parse_dates=False or []."""
+        value = FlowAnalyzer.keyword(node, "parse_dates")
+        if isinstance(value, ast.Constant):
+            return bool(value.value)
+        if isinstance(value, (ast.List, ast.Tuple)):
+            return bool(value.elts)
+        return value is not None
+
+    def method_shows_dates(self, node: ast.Call, method: str) -> bool:
+        """sort_values("date"), set_index("timestamp"), astype("datetime64[ns]")."""
+        if method != "astype" and method not in ORDERING_METHODS:
+            return False
+        texts = [
+            part.value.lower()
+            for argument in self.argument_nodes(node)
+            for part in ast.walk(argument)
+            if isinstance(part, ast.Constant) and isinstance(part.value, str)
+        ]
+        if method == "astype":
+            return any("datetime64" in text for text in texts)
+        return any(DATE_NAME.search(text) for text in texts)
 
     # ---------------------------------------------------------------- helpers
 
